@@ -59,7 +59,12 @@ def fetch_sfs(src: SfsSource, raw_dir: Path) -> Fetched:
     (raw_dir / f"{src.dok_id}.txt").write_text(text, encoding="utf-8")
     doc = parse_sfs.parse(text)
     andrad = doc.metadata.get("Ändrad", "").removeprefix("t.o.m.").strip() or None
-    return Fetched(doc=doc, andrad_tom=andrad)
+    anm = None
+    if src.kapitel:
+        doc.paragrafer = [p for p in doc.paragrafer if p.kapitel in src.kapitel]
+        kap = ", ".join(f"{k} kap." for k in src.kapitel)
+        anm = f"Endast {kap} ingår; övriga kapitel i {doc.titel or src.titel} är inte inlagda."
+    return Fetched(doc=doc, andrad_tom=andrad, anmarkning=anm)
 
 
 # --- BFS (Boverkets rättsinformationsflöde) ------------------------------------------

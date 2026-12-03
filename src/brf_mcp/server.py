@@ -166,7 +166,7 @@ def sok_regler(
     Args:
         fraga: Fråga eller sökord på svenska, t.ex. "får en medlem hyra ut lägenheten i andra hand?"
             eller "extra föreningsstämma".
-        lag: Begränsa till en lag. Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen". Se lista_kallor.
+        lag: Begränsa till en lag. Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen", "hyreslagen" (12 kap. jordabalken), "lso" (brandskydd), "mb" (9 kap. miljöbalken, hälsoskydd), "årl", "bfl", "il" (2 kap. inkomstskattelagen, privatbostadsföretag), "kamerabevakningslagen", "dataskyddslagen", "anläggningslagen", "samfällighetslagen", "dl" (diskriminering), "aml" (3 kap. arbetsmiljölagen, byggherreansvar). Fler i lista_kallor.
         max_traffar: Högst antal träffar (1–25).
         metod: "hybrid" (standard), "fulltext" (bara exakta ord, prefixmatchning) eller "semantisk".
     """
@@ -201,7 +201,7 @@ def hamta_paragraf(lag: str, paragraf: str, kapitel: str | None = None) -> str:
     """Hämta den fullständiga texten för en paragraf, med alla lydelser (gällande/kommande).
 
     Args:
-        lag: Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen". Se lista_kallor.
+        lag: Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen", "hyreslagen" (12 kap. jordabalken), "lso" (brandskydd), "mb" (9 kap. miljöbalken, hälsoskydd), "årl", "bfl", "il" (2 kap. inkomstskattelagen, privatbostadsföretag), "kamerabevakningslagen", "dataskyddslagen", "anläggningslagen", "samfällighetslagen", "dl" (diskriminering), "aml" (3 kap. arbetsmiljölagen, byggherreansvar). Fler i lista_kallor.
         paragraf: Paragrafnummer, t.ex. "10" eller "3 a".
         kapitel: Kapitelnummer, t.ex. "7". Krävs för lagar med kapitelindelning.
     """
@@ -229,7 +229,7 @@ def innehallsforteckning(lag: str, kapitel: str | None = None) -> str:
     """Visa en lags kapitel, eller paragraferna och rubrikerna i ett kapitel.
 
     Args:
-        lag: Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen". Se lista_kallor.
+        lag: Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen", "hyreslagen" (12 kap. jordabalken), "lso" (brandskydd), "mb" (9 kap. miljöbalken, hälsoskydd), "årl", "bfl", "il" (2 kap. inkomstskattelagen, privatbostadsföretag), "kamerabevakningslagen", "dataskyddslagen", "anläggningslagen", "samfällighetslagen", "dl" (diskriminering), "aml" (3 kap. arbetsmiljölagen, byggherreansvar). Fler i lista_kallor.
         kapitel: Om angivet: lista paragraferna i det kapitlet.
     """
     sfs, err = _resolve_or_error(lag)
@@ -294,7 +294,7 @@ def overgangsbestammelser(lag: str, sfs_andring: str | None = None) -> str:
     """Hämta övergångsbestämmelser – vad som gäller under en övergångsperiod efter en lagändring.
 
     Args:
-        lag: Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen". Se lista_kallor.
+        lag: Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen", "hyreslagen" (12 kap. jordabalken), "lso" (brandskydd), "mb" (9 kap. miljöbalken, hälsoskydd), "årl", "bfl", "il" (2 kap. inkomstskattelagen, privatbostadsföretag), "kamerabevakningslagen", "dataskyddslagen", "anläggningslagen", "samfällighetslagen", "dl" (diskriminering), "aml" (3 kap. arbetsmiljölagen, byggherreansvar). Fler i lista_kallor.
         sfs_andring: Ändringslagens SFS-nummer, t.ex. "2026:1931". Utan detta visas de senaste.
     """
     sfs, err = _resolve_or_error(lag)

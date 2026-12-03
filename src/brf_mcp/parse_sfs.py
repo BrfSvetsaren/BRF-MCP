@@ -41,6 +41,11 @@ AMENDED_BY_RE = re.compile(r"(?:Lag|Förordning) \((\d{4}:\d+)\)\.?\s*$")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 HEADER_FIELD_RE = re.compile(r"^([A-ZÅÄÖa-zåäö/ ]+):\s*(.*)$")
 TRANSITIONAL = "Övergångsbestämmelser"
+# Förkortningar som en mellanrubrik får sluta med ("Varor, tjänster och bostäder m.m.").
+HEADING_ABBREV = (" m.m.", " m.fl.", " o.d.", " o.s.v.", " etc.")
+# Kvarlämnade nummer för paragrafer som inte längre finns:
+# "16 § Har upphävts genom lag (1999:1112).", "24 a § Ny beteckning 26 a § genom förordning (2008:690)."
+STUB_RE = re.compile(r"^(Har upphävts|Upphävd|Ny beteckning\b[^\n]*\bgenom)\b[^\n]*$", re.I)
 DEHYPHEN_RE = re.compile(r"([a-zåäö])-[ \t]*\n[ \t]*(?!(?:och|eller|samt)\b)([a-zåäö])")
 
 
@@ -116,10 +121,16 @@ def _is_heading(block: list[str]) -> bool:
     return (
         len(line) < 150
         and line[0].isupper()
-        and not line.endswith((".", ",", ";", ":"))
+        and (not line.endswith((".", ",", ";", ":")) or line.endswith(HEADING_ABBREV))
         and not PARAGRAPH_RE.match(line)
         and not CHAPTER_RE.match(line)
     )
+
+
+def _starts_paragraph(rest: str) -> bool:
+    """Paragraftext börjar med versal, siffra eller en giltighetsmarkering."""
+    rest = rest.lstrip()
+    return not rest or not rest[0].isalpha() or rest[0].isupper() or bool(STUB_RE.match(rest))
 
 
 def parse(text: str) -> SfsDocument:
@@ -161,7 +172,8 @@ def parse(text: str) -> SfsDocument:
         m = AMENDED_BY_RE.search(current.text)
         if m:
             current.andrad_genom = m.group(1)
-        doc.paragrafer.append(current)
+        if not STUB_RE.match(current.text):
+            doc.paragrafer.append(current)
         current = None
 
     kapitel_ikraft: str | None = None
@@ -185,7 +197,11 @@ def parse(text: str) -> SfsDocument:
 
         first = block[0].strip()
         joined = _joined(block)
-        is_par = bool(PARAGRAPH_RE.match(first))
+        pm = PARAGRAPH_RE.match(first)
+        if pm and not _starts_paragraph(pm.group(2)):
+            # "3 a § om väsentlighet," – en hänvisning i en uppräkning, inte en ny paragraf.
+            pm = None
+        is_par = pm is not None
         if pending_heading is not None:
             if is_par or _is_heading(block) or mm:
                 rubrik = pending_heading
@@ -211,7 +227,6 @@ def parse(text: str) -> SfsDocument:
                     kapitel_rubrik = titel_kap
                 continue
 
-        pm = PARAGRAPH_RE.match(first)
         if pm:
             finish()
             ordning += 1
