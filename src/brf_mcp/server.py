@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import sys
+import threading
 
 from mcp.server.mcpserver import MCPServer
 
-from . import db
+from . import db, semantic
 from .parse_sfs import normalize_number
 from .sources import SOURCES, resolve_source
 
@@ -22,7 +24,7 @@ lag och förordning om energideklaration samt Boverkets föreskrifter om OVK (BF
 med besiktningsintervall.
 
 Riktlinjer:
-- Sök med `sok_regler` och hämta sedan hela paragrafen med `hamta_paragraf` innan du drar slutsatser.
+- Sök med `sok_regler` (fråga gärna med vanliga ord, sökningen förstår omskrivningar) och hämta sedan hela paragrafen med `hamta_paragraf` innan du drar slutsatser.
 - Ange alltid källa i svaret, t.ex. "7 kap. 10 § bostadsrättslagen (1991:614)" eller
   "3 § Boverkets föreskrifter om funktionskontroll av ventilationssystem (BFS 2011:16)", och länka till källan.
 - I Boverkets föreskrifter är text under "Allmänt råd:" rekommendationer, inte bindande krav.
@@ -93,43 +95,103 @@ def _resolve_or_error(lag: str) -> tuple[str | None, str | None]:
     return src.id, None
 
 
+METODER = ("hybrid", "fulltext", "semantisk")
+
+
+def fulltext_ids(fraga: str, sfs: str | None, n: int, bara_alla_ord: bool = False) -> list[int]:
+    """Paragraf-id:n från FTS5/BM25: först träffar med alla ord, sedan med något av orden.
+
+    Med bara_alla_ord hoppas den andra omgången över. Den matchar annars småord som
+    "en" och "att" i en vanlig fråga och ger mest brus.
+    """
+    ids: list[int] = []
+    for op in ("AND",) if bara_alla_ord else ("AND", "OR"):
+        q = db.fts_query(fraga, op)
+        if q is None:
+            return []
+        filt, params = ("AND p.sfs = ?", [q, sfs]) if sfs else ("", [q])
+        rows = conn().execute(
+            f"""SELECT p.id FROM paragrafer_fts f JOIN paragrafer p ON p.id = f.rowid
+                WHERE paragrafer_fts MATCH ? {filt}
+                ORDER BY bm25(paragrafer_fts, 5.0, 2.0, 1.0) LIMIT ?""",
+            [*params, n],
+        ).fetchall()
+        ids += [r["id"] for r in rows if r["id"] not in ids]
+        if len(ids) >= n:
+            break
+    return ids[:n]
+
+
+def semantiska_ids(fraga: str, sfs: str | None, n: int) -> list[int] | None:
+    """Paragraf-id:n från vektorsökningen, eller None om det inte finns något index."""
+    key = semantic.vald_modell()
+    if not semantic.har_index(conn(), key):
+        return None
+    return [pid for pid, _ in semantic.sok(conn(), key, fraga, sfs, n)]
+
+
+def sok(fraga: str, sfs: str | None = None, n: int = 8, metod: str = "hybrid") -> tuple[list[int], str]:
+    """Rangordnade paragraf-id:n och en eventuell anmärkning om sökningen."""
+    kandidater = max(50, n)
+    anm = ""
+    sem: list[int] | None = []
+    if metod in ("hybrid", "semantisk"):
+        try:
+            sem = semantiska_ids(fraga, sfs, kandidater)
+        except Exception as e:  # modellen gick inte att ladda – sök ändå
+            print(f"Semantisk sökning misslyckades: {e!r}", file=sys.stderr, flush=True)
+            sem, anm = None, "(Semantisk sökning är inte tillgänglig just nu. Visar fulltextträffar.)"
+        if sem is None:
+            anm = anm or ("(Semantisk sökning saknar index – kör `uv run brf-mcp-embed`. "
+                          "Visar fulltextträffar.)")
+            metod = "fulltext"
+    if metod == "semantisk":
+        return sem[:n], anm
+    if metod == "fulltext":
+        return fulltext_ids(fraga, sfs, kandidater)[:n], anm
+    # Hybrid: bara paragrafer som innehåller alla sökord räknas som fulltextträffar.
+    ft = fulltext_ids(fraga, sfs, kandidater, bara_alla_ord=True)
+    return semantic.rrf(ft, sem)[:n], anm
+
+
 @mcp.tool()
-def sok_regler(fraga: str, lag: str | None = None, max_traffar: int = 8) -> str:
-    """Fulltextsök i lagtext om bostadsrättsföreningar.
+def sok_regler(
+    fraga: str, lag: str | None = None, max_traffar: int = 8, metod: str = "hybrid"
+) -> str:
+    """Sök i lagtext om bostadsrättsföreningar.
+
+    Standard är hybridsökning: fulltext (exakta ord) kombinerat med semantisk sökning
+    (betydelse), så både lagens egna termer och vardagliga omskrivningar hittar rätt.
 
     Args:
-        fraga: Sökord på svenska, t.ex. "andrahandsuthyrning samtycke" eller "extra föreningsstämma".
-            Använd lagens egna ord; sökningen matchar ordbörjan (prefix).
+        fraga: Fråga eller sökord på svenska, t.ex. "får en medlem hyra ut lägenheten i andra hand?"
+            eller "extra föreningsstämma".
         lag: Begränsa till en lag. Beteckning eller kortnamn: "brl" (bostadsrättslagen), "lef" (ekonomiska föreningar), "pbl", "pbf" (bl.a. skyldighet att göra OVK), "ovk" (Boverkets OVK-föreskrifter, BFS 2011:16, med besiktningsintervall), "energideklarationslagen", "energideklarationsförordningen". Se lista_kallor.
         max_traffar: Högst antal träffar (1–25).
+        metod: "hybrid" (standard), "fulltext" (bara exakta ord, prefixmatchning) eller "semantisk".
     """
+    if metod not in METODER:
+        return f"Okänd metod '{metod}'. Välj en av: {', '.join(METODER)}."
     sfs = None
     if lag:
         sfs, err = _resolve_or_error(lag)
         if err:
             return err
+    if not fraga.strip():
+        return "Ange en fråga eller minst ett sökord."
     max_traffar = max(1, min(max_traffar, 25))
     kallor = _kallor()
 
-    rows: list[sqlite3.Row] = []
-    for op in ("AND", "OR"):  # först alla ord, annars något av orden
-        q = db.fts_query(fraga, op)
-        if q is None:
-            return "Ange minst ett sökord."
-        sql = """SELECT p.* FROM paragrafer_fts f JOIN paragrafer p ON p.id = f.rowid
-                 WHERE paragrafer_fts MATCH ? {filt}
-                 ORDER BY bm25(paragrafer_fts, 5.0, 2.0, 1.0) LIMIT ?"""
-        params: list = [q]
-        filt = ""
-        if sfs:
-            filt, params = "AND p.sfs = ?", [q, sfs]
-        rows = conn().execute(sql.format(filt=filt), [*params, max_traffar]).fetchall()
-        if rows:
-            break
-
-    if not rows:
-        return f"Inga träffar för '{fraga}'. Prova andra ord eller färre ord."
+    ids, anm = sok(fraga, sfs, max_traffar, metod)
+    if not ids:
+        return f"Inga träffar för '{fraga}'. Prova andra ord eller färre ord. {anm}".strip()
+    rader = {r["id"]: r for r in conn().execute(
+        f"SELECT * FROM paragrafer WHERE id IN ({','.join('?' * len(ids))})", ids
+    )}
+    rows = [rader[i] for i in ids]
     delar = [f"{len(rows)} träffar för '{fraga}' (utdrag – hämta hela texten med hamta_paragraf):"]
+    if anm:
+        delar.append(anm)
     delar += [_format(r, kallor, full=False) for r in rows]
     return "\n\n".join(delar)
 
@@ -248,7 +310,22 @@ def overgangsbestammelser(lag: str, sfs_andring: str | None = None) -> str:
     return "\n\n".join(delar[-5:])
 
 
+def _forvarm() -> None:
+    """Laddar embeddingmodellen i bakgrunden så att första sökningen går snabbt."""
+    try:
+        semantic.modell(semantic.vald_modell())
+    except Exception as e:
+        print(f"Kunde inte ladda embeddingmodellen: {e}", file=sys.stderr, flush=True)
+
+
 def main() -> None:
+    # Importera torch/sentence-transformers här, i huvudtråden: samtidiga importer från
+    # flera trådar kan krascha numpy. Själva modellen laddas sedan i bakgrunden.
+    try:
+        import sentence_transformers  # noqa: F401
+    except Exception as e:
+        print(f"sentence-transformers saknas: {e}", file=sys.stderr, flush=True)
+    threading.Thread(target=_forvarm, daemon=True).start()
     mcp.run()
 
 

@@ -1,4 +1,4 @@
-"""SQLite-lagring med FTS5-fulltextsökning."""
+"""SQLite-lagring med FTS5-fulltextsökning och sqlite-vec för semantisk sökning."""
 
 from __future__ import annotations
 
@@ -54,8 +54,18 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
+    load_vec(conn)
     conn.executescript(SCHEMA)
     return conn
+
+
+def load_vec(conn: sqlite3.Connection) -> None:
+    """Laddar sqlite-vec (vektorsökning) i anslutningen."""
+    import sqlite_vec
+
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
 
 
 def rebuild_fts(conn: sqlite3.Connection) -> None:

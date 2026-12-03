@@ -11,11 +11,14 @@ dependencies = [
     "httpx>=0.29.0",
     "mcp[cli]>=2.3.0",
     "pypdf>=7.2.0",
+    "sentence-transformers>=6.3.0",
+    "sqlite-vec>=0.1.9",
 ]
 
 [project.scripts]
 brf-mcp = "brf_mcp.server:main"
 brf-mcp-ingest = "brf_mcp.ingest:main"
+brf-mcp-embed = "brf_mcp.semantic:main"
 
 [build-system]
 requires = ["uv_build>=0.11.15,<0.12.0"]

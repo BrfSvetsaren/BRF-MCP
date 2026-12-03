@@ -45,7 +45,7 @@ kapitel ("/Rubriken upphör att gälla …/", "/Kapitlet träder i kraft …/").
 
 | Verktyg | Beskrivning |
 |---|---|
-| `sok_regler(fraga, lag?, max_traffar?)` | Fulltextsökning (SQLite FTS5, prefixmatchning) |
+| `sok_regler(fraga, lag?, max_traffar?, metod?)` | Hybridsökning: fulltext + semantisk (se nedan) |
 | `hamta_paragraf(lag, paragraf, kapitel?)` | Hela paragrafen, alla lydelser |
 | `innehallsforteckning(lag, kapitel?)` | Kapitel, eller paragrafer och rubriker i ett kapitel |
 | `overgangsbestammelser(lag, sfs_andring?)` | Övergångsregler för en lagändring |
@@ -53,14 +53,64 @@ kapitel ("/Rubriken upphör att gälla …/", "/Kapitlet träder i kraft …/").
 
 `lag` kan anges som SFS-nummer (`1991:614`), kortnamn eller alias (se tabellen ovan).
 
+## Sökning
+
+`sok_regler` kombinerar två sökningar:
+
+- **Fulltext** (SQLite FTS5, BM25, prefixmatchning) hittar lagens egna termer:
+  "andrahandsupplåtelse", "OVK", "jäv".
+- **Semantisk sökning** (embeddings i [sqlite-vec](https://github.com/asg017/sqlite-vec))
+  hittar omskrivningar och vardagliga frågor: "hur länge gäller en energideklaration?"
+  hittar 6 b § ("får användas i tio år").
+
+Resultaten slås ihop med *reciprocal rank fusion*. I hybridläget räknas bara paragrafer som
+innehåller alla sökord som fulltextträffar. Om det räcker att något ord matchar blir det
+mest brus för frågor på vanlig svenska. `metod="fulltext"` eller `metod="semantisk"` kör
+bara den ena sökningen.
+
+Varje paragraf får en vektor med lagens namn, kapitel och rubrik först. Paragrafer som är
+längre än modellens maxlängd delas vid meningsslut. Standardmodellen är
+[`KBLab/sentence-bert-swedish-cased`](https://huggingface.co/KBLab/sentence-bert-swedish-cased).
+Andra modeller väljs med `BRF_MCP_EMBED_MODEL` (`kblab`, `e5`, `bge-m3`, se
+[`semantic.py`](src/brf_mcp/semantic.py)). Servern måste använda samma modell som
+indexet byggdes med.
+
+### Utvärdering
+
+[`eval/fragor.json`](eval/fragor.json) innehåller styrelsefrågor med de paragrafer som
+besvarar dem: dels vardagliga frågor, dels sökord med lagens egna termer.
+
+```bash
+uv run python scripts/eval_search.py                                  # standardmodellen
+uv run python scripts/eval_search.py --modeller kblab,e5,bge-m3 --detaljer
+```
+
+Resultat 2026-12-03 (andel frågor där en förväntad paragraf finns bland de 1 och 5
+första träffarna; MRR@10 är medelvärdet av 1/plats):
+
+| Metod | Vardagliga frågor (23)<br>@1 / @5 / MRR | Sökord (12)<br>@1 / @5 / MRR |
+|---|---|---|
+| fulltext | 4 % / 17 % / 0,11 | 83 % / 100 % / 0,89 |
+| hybrid, `kblab` | 43 % / 78 % / 0,58 | 75 % / 92 % / 0,83 |
+| hybrid, `e5` (multilingual-e5-large) | 57 % / 78 % / 0,64 | 92 % / 100 % / 0,94 |
+| hybrid, `bge-m3` | 52 % / 91 % / 0,67 | 92 % / 100 % / 0,94 |
+
+Hybridsökningen ger samma resultat som ren semantisk sökning på vardagliga frågor och
+är bättre på sökord. Med 35 frågor är skillnaden mellan modellerna liten (en fråga
+motsvarar 4 procentenheter). `bge-m3` (ca 2,3 GB) är bäst i mätningen, men `kblab`
+(ca 500 MB) är kvar som standard tills fler frågor bekräftar skillnaden.
+
 ## Kom igång
 
 ```bash
 uv sync
-uv run brf-mcp-ingest      # hämtar lagarna och bygger data/brf.db
+uv run brf-mcp-ingest      # hämtar lagarna, bygger data/brf.db och embeddings
 uv run pytest
 uv run python scripts/smoke_test.py   # anropar alla verktyg via en riktig MCP-klient
 ```
+
+Första gången laddas embeddingmodellen ner från Hugging Face (ca 500 MB). Embeddings för
+en befintlig databas kan byggas om utan att hämta lagarna igen med `uv run brf-mcp-embed`.
 
 Kör `brf-mcp-ingest` igen när lagarna ändras. Databasen byggs i en temporär fil och
 ersätter den gamla först när alla källor har hämtats. Databasens sökväg kan ändras med
@@ -109,11 +159,13 @@ src/brf_mcp/
   sources.py    register över källor
   parse_sfs.py  SFS-text → kapitel/paragrafer/lydelser
   parse_bfs.py  BFS-PDF (omtryck) → paragrafer
-  db.py         SQLite + FTS5, giltighetslogik
+  db.py         SQLite + FTS5 + sqlite-vec, giltighetslogik
+  semantic.py   embeddings, vektorsökning och sammanslagning (RRF)
   ingest.py     hämtar källor och bygger databasen
   server.py     MCP-servern och dess verktyg
 tests/          enhetstester för tolkning, val av omtryck och hjälpfunktioner
-scripts/        röktest mot servern över stdio
+scripts/        röktest mot servern över stdio, utvärdering av sökningen
+eval/           frågor med förväntade paragrafer
 ```
 
 ## Nästa steg
@@ -124,6 +176,5 @@ scripts/        röktest mot servern över stdio
   hämtdatum.
 - Fler författningar: hyreslagen (12 kap. jordabalken), förordning (2018:759) om
   ekonomiska föreningar.
-- En testsvit med 20 verkliga styrelsefrågor och förväntade paragrafer.
-- Semantisk sökning (embeddings) som komplement till fulltext. Fulltextsökningen
-  hittar inte omskrivningar som "giltig i tio år" när lagen säger "får användas i tio år".
+- Fler frågor i utvärderingen, gärna från riktiga styrelseärenden. Frågorna är skrivna
+  med kännedom om paragraferna, så resultaten är troligen något för optimistiska.

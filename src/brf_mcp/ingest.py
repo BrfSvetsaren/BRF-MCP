@@ -1,6 +1,8 @@
 """Hämtar källorna i sources.py och bygger om databasen.
 
-Kör:  uv run brf-mcp-ingest
+Kör:  uv run brf-mcp-ingest                      (embeddings med standardmodellen)
+      uv run brf-mcp-ingest --modeller kblab,bge-m3
+      uv run brf-mcp-ingest --utan-embeddings
 
 Databasen byggs i en temporär fil och ersätter den gamla först när alla källor
 har hämtats. Misslyckas en källa behålls den gamla databasen orörd.
@@ -8,6 +10,7 @@ har hämtats. Misslyckas en källa behålls den gamla databasen orörd.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
 import sys
@@ -19,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from . import db, parse_bfs, parse_sfs
+from . import db, parse_bfs, parse_sfs, semantic
 from .parse_sfs import SfsDocument
 from .sources import SOURCES, BfsSource, SfsSource, Source
 
@@ -174,6 +177,20 @@ def store(conn, src: Source, f: Fetched) -> None:
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser(description="Hämtar källorna och bygger databasen.")
+    ap.add_argument(
+        "--modeller",
+        default=semantic.vald_modell(),
+        help=f"Kommaseparerade embeddingmodeller ({', '.join(semantic.MODELLER)}). "
+        f"Standard: BRF_MCP_EMBED_MODEL eller {semantic.DEFAULT_MODELL}.",
+    )
+    ap.add_argument("--utan-embeddings", action="store_true", help="Bygg bara fulltextindex.")
+    args = ap.parse_args()
+    modeller = [] if args.utan_embeddings else [m.strip() for m in args.modeller.split(",") if m.strip()]
+    for m in modeller:
+        if m not in semantic.MODELLER:
+            ap.error(f"okänd modell '{m}', välj bland {', '.join(semantic.MODELLER)}")
+
     path = db.db_path()
     raw_dir = path.parent / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -193,6 +210,14 @@ def main() -> None:
             print(f"✗ {src.titel}: {e}", file=sys.stderr)
     db.rebuild_fts(conn)
     conn.commit()
+    if ok:
+        for m in modeller:
+            try:
+                n = semantic.bygg_index(conn, m)
+                print(f"✓ Embeddings ({m}): {n} bitar")
+            except Exception as e:
+                ok = False
+                print(f"✗ Embeddings ({m}): {e}", file=sys.stderr)
     conn.close()
     if not ok:
         tmp.unlink(missing_ok=True)
