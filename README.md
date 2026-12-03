@@ -116,6 +116,22 @@ Kör `brf-mcp-ingest` igen när lagarna ändras. Databasen byggs i en temporär 
 ersätter den gamla först när alla källor har hämtats. Databasens sökväg kan ändras med
 miljövariabeln `BRF_MCP_DB`.
 
+### Docker
+
+En färdig image med lagtexterna, embeddings och embeddingmodellen inbyggda publiceras på
+`ghcr.io/brfsvetsaren/brf-mcp` för `linux/amd64` och `linux/arm64`. Den byggs om varje
+måndag med nyhämtad data ([`docker.yml`](.github/workflows/docker.yml)), och när koden
+ändras på `main`. Taggar: `latest`, datumet för bygget (`2026-12-07`) och commit (`sha-…`).
+En image publiceras bara om röktestet går igenom mot den.
+
+```bash
+docker run -i --rm ghcr.io/brfsvetsaren/brf-mcp
+claude mcp add brf-regler -- docker run -i --rm ghcr.io/brfsvetsaren/brf-mcp
+```
+
+Servern behöver inget nätverk när den kör. Bygg lokalt med `docker build -t brf-mcp .`
+(`--build-arg EMBED_MODEL=bge-m3` för en annan modell).
+
 ### Koppla till Claude Code
 
 ```bash

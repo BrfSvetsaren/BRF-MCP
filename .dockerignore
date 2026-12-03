@@ -1,0 +1,9 @@
+.git
+.github
+.venv
+.pytest_cache
+data
+**/__pycache__
+**/*.py[oc]
+build
+dist

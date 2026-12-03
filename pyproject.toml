@@ -13,6 +13,7 @@ dependencies = [
     "pypdf>=7.2.0",
     "sentence-transformers>=6.3.0",
     "sqlite-vec>=0.1.9",
+    "torch>=2.15.0",
 ]
 
 [project.scripts]
@@ -28,3 +29,13 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
 ]
+
+# På Linux (t.ex. Docker-imagen) räcker CPU-versionen av torch. Från PyPI drar den
+# annars in CUDA-biblioteken, flera GB som servern inte använder.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

@@ -1,4 +1,10 @@
-"""Startar servern via stdio och anropar verktygen som en riktig MCP-klient."""
+"""Startar servern via stdio och anropar verktygen som en riktig MCP-klient.
+
+    uv run python scripts/smoke_test.py                                # lokalt
+    uv run python scripts/smoke_test.py docker run -i --rm brf-mcp     # mot en image
+"""
+
+import sys
 
 import anyio
 from mcp.client.session import ClientSession
@@ -26,17 +32,31 @@ CALLS = [
     ("innehallsforteckning", {"lag": "BFS 2011:16"}),
 ]
 
+# Anrop som ska ge fel (okänd lag, ogiltig metod).
+VÄNTADE_FEL = [
+    ("hamta_paragraf", {"lag": "okänd", "paragraf": "1"}),
+    ("sok_regler", {"fraga": "extra föreningsstämma", "metod": "fel"}),
+]
+
 
 async def main() -> None:
-    params = StdioServerParameters(command="uv", args=["run", "brf-mcp"])
+    cmd = sys.argv[1:] or ["uv", "run", "brf-mcp"]
+    params = StdioServerParameters(command=cmd[0], args=cmd[1:])
     async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
         await s.initialize()
         tools = await s.list_tools()
         print("Verktyg:", [t.name for t in tools.tools])
+        oväntade = []
         for name, args in CALLS:
             res = await s.call_tool(name, args)
             text = "\n".join(c.text for c in res.content if hasattr(c, "text"))
             print(f"\n===== {name} {args} (fel={res.is_error})\n{text[:1500]}")
+            if res.is_error and (name, args) not in VÄNTADE_FEL:
+                oväntade.append((name, args))
+    if oväntade:
+        print(f"\n{len(oväntade)} anrop gav oväntat fel: {oväntade}", file=sys.stderr)
+        sys.exit(1)
 
 
-anyio.run(main)
+if __name__ == "__main__":
+    anyio.run(main)
