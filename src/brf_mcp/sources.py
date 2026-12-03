@@ -16,6 +16,9 @@ class SfsSource:
     titel: str
     kortnamn: str
     alias: tuple[str, ...] = field(default_factory=tuple)
+    # Bara dessa kapitel lagras (tomt = hela författningen). För stora balkar där
+    # bara en del rör föreningar, t.ex. 12 kap. jordabalken (hyreslagen).
+    kapitel: tuple[str, ...] = field(default_factory=tuple)
 
     @property
     def id(self) -> str:
@@ -64,6 +67,7 @@ class BfsSource:
 
 Source = SfsSource | BfsSource
 
+
 SOURCES: list[Source] = [
     SfsSource(
         sfs="1991:614",
@@ -100,6 +104,106 @@ SOURCES: list[Source] = [
         titel="Förordning (2006:1592) om energideklaration för byggnader",
         kortnamn="Förordningen om energideklaration för byggnader",
         alias=("energideklarationsförordningen", "förordning om energideklaration", "fedl"),
+    ),
+    SfsSource(
+        sfs="1991:630",
+        titel="Bostadsrättsförordning (1991:630)",
+        kortnamn="Bostadsrättsförordningen",
+        alias=("brf-förordningen", "bostadsrättsförordning", "bostadsrattsforordningen"),
+    ),
+    SfsSource(
+        sfs="1970:994",
+        titel="Jordabalk (1970:994), 12 kap. Hyra",
+        kortnamn="Jordabalken",
+        alias=("hyreslagen", "jb", "jordabalken", "jordabalk", "12 kap. jordabalken"),
+        kapitel=("12",),
+    ),
+    SfsSource(
+        sfs="2003:778",
+        titel="Lag (2003:778) om skydd mot olyckor",
+        kortnamn="Lagen om skydd mot olyckor",
+        alias=("lso", "lag om skydd mot olyckor", "brandskydd"),
+    ),
+    SfsSource(
+        sfs="2003:789",
+        titel="Förordning (2003:789) om skydd mot olyckor",
+        kortnamn="Förordningen om skydd mot olyckor",
+        alias=("fso", "förordning om skydd mot olyckor"),
+    ),
+    SfsSource(
+        sfs="1998:808",
+        titel="Miljöbalk (1998:808), 9 kap. Miljöfarlig verksamhet och hälsoskydd",
+        kortnamn="Miljöbalken",
+        alias=("mb", "miljöbalken", "miljöbalk", "miljobalken"),
+        kapitel=("9",),
+    ),
+    SfsSource(
+        sfs="1998:899",
+        titel="Förordning (1998:899) om miljöfarlig verksamhet och hälsoskydd",
+        kortnamn="Förordningen om miljöfarlig verksamhet och hälsoskydd",
+        alias=("fmh", "hälsoskyddsförordningen", "förordning om miljöfarlig verksamhet och hälsoskydd"),
+    ),
+    SfsSource(
+        sfs="1995:1554",
+        titel="Årsredovisningslag (1995:1554)",
+        kortnamn="Årsredovisningslagen",
+        alias=("årl", "arl", "årsredovisningslagen", "årsredovisningslag"),
+    ),
+    SfsSource(
+        sfs="1999:1078",
+        titel="Bokföringslag (1999:1078)",
+        kortnamn="Bokföringslagen",
+        alias=("bfl", "bokföringslagen", "bokföringslag"),
+    ),
+    SfsSource(
+        sfs="1999:1229",
+        titel="Inkomstskattelag (1999:1229), 2 kap. Definitioner och förklaringar",
+        kortnamn="Inkomstskattelagen",
+        alias=("il", "inkomstskattelagen", "inkomstskattelag", "privatbostadsföretag"),
+        kapitel=("2",),
+    ),
+    SfsSource(
+        sfs="2018:1200",
+        titel="Kamerabevakningslag (2018:1200)",
+        kortnamn="Kamerabevakningslagen",
+        alias=("kamerabevakningslagen", "kamerabevakningslag", "kamerabevakning"),
+    ),
+    SfsSource(
+        sfs="2018:218",
+        titel="Lag (2018:218) med kompletterande bestämmelser till EU:s dataskyddsförordning",
+        kortnamn="Dataskyddslagen",
+        alias=("dataskyddslagen", "gdpr", "dataskydd"),
+    ),
+    SfsSource(
+        sfs="1973:1149",
+        titel="Anläggningslag (1973:1149)",
+        kortnamn="Anläggningslagen",
+        alias=("al", "anläggningslagen", "anläggningslag", "gemensamhetsanläggning"),
+    ),
+    SfsSource(
+        sfs="1973:1150",
+        titel="Lag (1973:1150) om förvaltning av samfälligheter",
+        kortnamn="Samfällighetslagen",
+        alias=("sfl", "samfällighetslagen", "lag om förvaltning av samfälligheter", "samfällighet"),
+    ),
+    SfsSource(
+        sfs="2006:378",
+        titel="Lag (2006:378) om lägenhetsregister",
+        kortnamn="Lagen om lägenhetsregister",
+        alias=("lägenhetsregister", "lagen om lägenhetsregister", "lägenhetsnummer"),
+    ),
+    SfsSource(
+        sfs="2008:567",
+        titel="Diskrimineringslag (2008:567)",
+        kortnamn="Diskrimineringslagen",
+        alias=("dl", "diskrimineringslagen", "diskrimineringslag"),
+    ),
+    SfsSource(
+        sfs="1977:1160",
+        titel="Arbetsmiljölag (1977:1160), 3 kap. Allmänna skyldigheter",
+        kortnamn="Arbetsmiljölagen",
+        alias=("aml", "arbetsmiljölagen", "arbetsmiljölag", "byggherreansvar"),
+        kapitel=("3",),
     ),
     BfsSource(
         bfs="2011:16",

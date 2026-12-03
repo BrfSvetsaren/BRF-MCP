@@ -154,3 +154,40 @@ def test_law_without_chapters():
     text = "Lag (2006:985) om energideklaration\n\nSFS nr:     2006:985\n\n\nRubrik\n\n1 § A.\n\n2 § B.\n"
     ps = parse(text).paragrafer
     assert [(p.kapitel, p.paragraf, p.rubrik) for p in ps] == [("", "1", "Rubrik"), ("", "2", "Rubrik")]
+
+
+def test_heading_ending_with_abbreviation():
+    text = (
+        "Diskrimineringslag (2008:567)\n\nSFS nr:     2008:567\n\n\n"
+        "Medlemskap i vissa organisationer\n\n11 § A.\n\n"
+        "Varor, tjänster och bostäder m.m.\n\n12 § B.\n"
+    )
+    ps = parse(text).paragrafer
+    assert [(p.paragraf, p.rubrik, p.text) for p in ps] == [
+        ("11", "Medlemskap i vissa organisationer", "A."),
+        ("12", "Varor, tjänster och bostäder m.m.", "B."),
+    ]
+
+
+def test_repealed_stubs_are_skipped():
+    text = (
+        "Lag (1995:1554)\n\nSFS nr:     1995:1554\n\n\n"
+        "15 § A.\n\n16 § Har upphävts genom lag (1999:1112).\n\n"
+        "22 § har upphävts genom lag (1992:505).\n\n"
+        "24 a § Ny beteckning 26 a § genom förordning (2008:690).\n\n"
+        "24 a § B.\n"
+    )
+    ps = parse(text).paragrafer
+    assert [(p.paragraf, p.text) for p in ps] == [("15", "A."), ("24 a", "B.")]
+
+
+def test_paragraph_references_in_lists_are_not_paragraphs():
+    text = (
+        "Lag (1995:1554)\n\nSFS nr:     1995:1554\n\n\n"
+        "7 § För koncernredovisningen tillämpas följande bestämmelser i\n2 kap.:\n\n"
+        "3 a § om väsentlighet,\n\n4 § om form m.m., och\n\n5 § om valuta.\n\n"
+        "8 § Nästa.\n"
+    )
+    ps = parse(text).paragrafer
+    assert [p.paragraf for p in ps] == ["7", "8"]
+    assert "3 a § om väsentlighet," in ps[0].text and "5 § om valuta." in ps[0].text
