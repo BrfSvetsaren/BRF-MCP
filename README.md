@@ -152,27 +152,77 @@ miljövariabeln `BRF_MCP_DB`.
 ### Docker
 
 En färdig image med lagtexterna, embeddings och embeddingmodellen (ONNX, utan torch)
-inbyggda publiceras på
-`ghcr.io/brfsvetsaren/brf-mcp` för `linux/amd64` och `linux/arm64`. Den byggs om varje
-måndag med nyhämtad data ([`docker.yml`](.github/workflows/docker.yml)), och när koden
-ändras på `main`. Taggar: `latest`, datumet för bygget (`2026-12-07`) och commit (`sha-…`).
-En image publiceras bara om röktestet går igenom mot den.
+inbyggda publiceras på `ghcr.io/brfsvetsaren/brf-mcp` för `linux/amd64` och
+`linux/arm64` ([`docker.yml`](.github/workflows/docker.yml)):
+
+- **Varje måndag** hämtas källorna. En ny image byggs bara om lagtexterna har ändrats
+  sedan den publicerade imagen. Imagen bär en etikett med en hash över lagtexterna
+  (`se.brf-mcp.lagtext-sha256`, se [`scripts/lagtext_hash.py`](scripts/lagtext_hash.py)),
+  och den jämförs med en nyhämtad databas.
+- **Manuellt** (Actions → Docker-image → *Run workflow*) byggs och publiceras alltid en
+  ny image. Gör det efter kodändringar: en push till `main` bygger ingenting.
+- **Pull requests** bygger och röktestar imagen, men publicerar den inte.
+
+Taggar: `latest`, datumet för bygget (`2026-12-07`) och commit (`sha-…`). En image
+publiceras bara om röktestet går igenom mot den.
+
+Bygg lokalt med `docker build -t brf-mcp .` (`--build-arg EMBED_MODEL=kblab-q8` för en
+mindre image, eller `bge-m3` för en annan modell).
+
+### Använda imagen i Claude
+
+Servern pratar MCP över stdin/stdout, så Claude startar en container per session med
+`docker run -i --rm`. Den behöver inget nätverk och kan köras med `--network none`.
+Docker (t.ex. Docker Desktop) måste vara installerat och igång.
+
+Hämta imagen först (ca 600 MB). Annars laddas den ner första gången Claude startar
+servern, och det kan ta längre tid än Claude väntar:
 
 ```bash
-docker run -i --rm ghcr.io/brfsvetsaren/brf-mcp
-claude mcp add brf-regler -- docker run -i --rm ghcr.io/brfsvetsaren/brf-mcp
+docker pull ghcr.io/brfsvetsaren/brf-mcp:latest
 ```
 
-Servern behöver inget nätverk när den kör. Bygg lokalt med `docker build -t brf-mcp .`
-(`--build-arg EMBED_MODEL=kblab-q8` för en mindre image, eller `bge-m3` för en annan modell).
+**Claude Code:**
 
-### Koppla till Claude Code
+```bash
+claude mcp add brf-regler -- docker run -i --rm --network none ghcr.io/brfsvetsaren/brf-mcp:latest
+```
+
+Lägg till `--scope user` för att ha servern i alla projekt, eller `--scope project` för
+att dela den med andra via `.mcp.json` i repot. Kontrollera med `claude mcp list`, eller
+med `/mcp` i en session.
+
+**Claude Desktop:** Settings → Developer → *Edit Config* öppnar
+`claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows:
+`%APPDATA%\Claude\`). Lägg till:
+
+```json
+{
+  "mcpServers": {
+    "brf-regler": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--network", "none", "ghcr.io/brfsvetsaren/brf-mcp:latest"]
+    }
+  }
+}
+```
+
+Starta om Claude Desktop. Hittar den inte `docker`, ange hela sökvägen i `command`
+(`which docker`, oftast `/usr/local/bin/docker` på macOS).
+
+**Uppdatera:** imagen byggs om när lagarna ändras, men en redan hämtad image uppdateras
+inte av sig själv. Kör `docker pull ghcr.io/brfsvetsaren/brf-mcp:latest` då och då, eller
+lägg till `"--pull", "always"` (Claude Code: `--pull always`) före imagenamnet. Då kollar
+Docker efter en ny version vid varje start, vilket kräver nätverk när servern startar.
+`lista_kallor` visar när lagtexterna hämtades.
+
+### Koppla till Claude Code (från källkoden)
 
 ```bash
 claude mcp add brf-regler -- uv --directory /Users/antoneriksmo/kodrepos/Brf-mcp run brf-mcp
 ```
 
-### Koppla till Claude Desktop
+### Koppla till Claude Desktop (från källkoden)
 
 I `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
@@ -215,7 +265,7 @@ src/brf_mcp/
   ingest.py     hämtar källor och bygger databasen
   server.py     MCP-servern och dess verktyg
 tests/          enhetstester för tolkning, val av omtryck och hjälpfunktioner
-scripts/        röktest mot servern över stdio, utvärdering av sökningen
+scripts/        röktest mot servern över stdio, utvärdering av sökningen, lagtext-hash
 eval/           frågor med förväntade paragrafer
 ```
 

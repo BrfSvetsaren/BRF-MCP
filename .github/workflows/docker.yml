@@ -1,20 +1,18 @@
 name: Docker-image
 
-# Bygger imagen med färsk data varje vecka och publicerar den på GitHub Container
-# Registry (ghcr.io) för linux/amd64 och linux/arm64. För pull requests byggs och
-# röktestas imagen (amd64) men publiceras inte.
+# Publicerar imagen på GitHub Container Registry (ghcr.io) för linux/amd64 och
+# linux/arm64.
+#
+# - Varje vecka: hämtar källorna och bygger en ny image bara om lagtexterna har ändrats
+#   sedan den publicerade imagen (jämför lagtext-hashen med imagens etikett).
+# - Manuellt (workflow_dispatch): bygger och publicerar alltid, t.ex. efter kodändringar.
+# - Pull requests: bygger och röktestar imagen (amd64) men publicerar inte.
+#
+# En push till main bygger ingenting.
 on:
   schedule:
     - cron: "23 3 * * 1" # måndagar 03:23 UTC
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "Dockerfile"
-      - ".github/workflows/docker.yml"
   pull_request:
     paths:
       - "src/**"
@@ -36,9 +34,62 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
   # Ny hämtning av lagtexterna i varje körning, i stället för att ta datan från byggcachen.
   DATA_VERSION: ${{ github.run_id }}-${{ github.run_attempt }}
+  # Etikett med SHA-256 över lagtexterna i imagen (se db.lagtext_hash).
+  HASH_LABEL: se.brf-mcp.lagtext-sha256
 
 jobs:
+  # Hämtar källorna (utan embeddings, ett par minuter) och avgör om en ny image behövs.
+  kontroll:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      bygg: ${{ steps.jamfor.outputs.bygg }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Hämta källorna
+        run: |
+          uv sync --locked --no-default-groups
+          uv run --no-sync brf-mcp-ingest --utan-embeddings
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Jämför med den publicerade imagen
+        id: jamfor
+        run: |
+          ny=$(uv run --no-sync python scripts/lagtext_hash.py)
+          image=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]'):latest
+          if json=$(docker buildx imagetools inspect "$image" --format '{{json .Image}}' 2>/dev/null); then
+            publicerad=$(echo "$json" | jq -r --arg l "$HASH_LABEL" \
+              '(if has("linux/amd64") then .["linux/amd64"] else . end).config.Labels[$l] // ""')
+          else
+            publicerad=""
+          fi
+          echo "Lagtexter nu:       $ny"
+          echo "Publicerad image:   ${publicerad:-(saknas)}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Manuell körning: bygger alltid." >> "$GITHUB_STEP_SUMMARY"
+            echo "bygg=true" >> "$GITHUB_OUTPUT"
+          elif [ "$ny" = "$publicerad" ]; then
+            echo "Lagtexterna är oförändrade sedan den publicerade imagen: ingen ny image." >> "$GITHUB_STEP_SUMMARY"
+            echo "bygg=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Lagtexterna har ändrats (eller ingen image är publicerad): bygger en ny image." >> "$GITHUB_STEP_SUMMARY"
+            echo "bygg=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: kontroll
+    if: >-
+      always() && (github.event_name == 'pull_request' ||
+      (needs.kontroll.result == 'success' && needs.kontroll.outputs.bygg == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -84,6 +135,17 @@ jobs:
       - name: Röktest
         run: uv run --no-project --with "mcp>=2.3.0" python scripts/smoke_test.py docker run -i --rm --network none brf-mcp:test
 
+      # Hashen räknas på databasen i den testade imagen, så att etiketten stämmer exakt
+      # med innehållet (källorna kan ha ändrats sedan kontrolljobbet).
+      - name: Lagtext-hash för imagen
+        id: hash
+        if: github.event_name != 'pull_request'
+        run: |
+          h=$(docker run --rm --network none --entrypoint python brf-mcp:test -c \
+            "from brf_mcp import db; print(db.lagtext_hash(db.connect(db.db_path())))")
+          echo "Lagtext-hash: $h" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$h" >> "$GITHUB_OUTPUT"
+
       # Samma DATA_VERSION som ovan: datasteget tas från cachen, så båda plattformarna
       # får exakt den databas som testades.
       - name: Bygg och publicera (amd64 + arm64)
@@ -94,7 +156,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            ${{ env.HASH_LABEL }}=${{ steps.hash.outputs.sha256 }}
           build-args: DATA_VERSION=${{ env.DATA_VERSION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

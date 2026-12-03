@@ -68,6 +68,29 @@ def load_vec(conn: sqlite3.Connection) -> None:
     conn.enable_load_extension(False)
 
 
+def lagtext_hash(conn: sqlite3.Connection) -> str:
+    """SHA-256 över lagtexterna: källor och paragrafer, men inte hämtdatum eller id:n.
+
+    Ändras bara när någon text, lydelse eller metadata om källorna ändras. Används för
+    att bara bygga en ny Docker-image när lagtexterna har ändrats.
+    """
+    import hashlib
+
+    h = hashlib.sha256()
+    fragor = [
+        """SELECT sfs, typ, titel, kortnamn, url, andrad_tom, overgangsbestammelser,
+                  anmarkning FROM kallor ORDER BY sfs""",
+        """SELECT sfs, kapitel, kapitel_rubrik, paragraf, rubrik, text, ikraft, upphor,
+                  andrad_genom, ordning FROM paragrafer
+           ORDER BY sfs, ordning, kapitel, paragraf, ikraft, upphor, text""",
+    ]
+    for q in fragor:
+        for rad in conn.execute(q):
+            h.update(repr(tuple(rad)).encode())
+            h.update(b"\n")
+    return h.hexdigest()
+
+
 def rebuild_fts(conn: sqlite3.Connection) -> None:
     conn.execute("INSERT INTO paragrafer_fts(paragrafer_fts) VALUES('rebuild')")
 
