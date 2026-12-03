@@ -319,12 +319,12 @@ def _forvarm() -> None:
 
 
 def main() -> None:
-    # Importera torch/sentence-transformers här, i huvudtråden: samtidiga importer från
-    # flera trådar kan krascha numpy. Själva modellen laddas sedan i bakgrunden.
+    # Importera onnxruntime/numpy här, i huvudtråden: samtidiga importer från flera
+    # trådar kan krascha numpy. Själva modellen laddas sedan i bakgrunden.
     try:
-        import sentence_transformers  # noqa: F401
+        import onnxruntime  # noqa: F401
     except Exception as e:
-        print(f"sentence-transformers saknas: {e}", file=sys.stderr, flush=True)
+        print(f"onnxruntime saknas: {e}", file=sys.stderr, flush=True)
     threading.Thread(target=_forvarm, daemon=True).start()
     mcp.run()
 

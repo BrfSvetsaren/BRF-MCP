@@ -10,18 +10,17 @@ modeller kan jämföras i samma databas (se scripts/eval_search.py).
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
-import struct
 import sys
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from pathlib import Path
 
-if TYPE_CHECKING:
-    from sentence_transformers import SentenceTransformer
+import numpy as np
 
 
 @dataclass(frozen=True)
@@ -30,10 +29,12 @@ class Modell:
     fraga_prefix: str = ""  # vissa modeller (e5) vill ha "query: " / "passage: "
     text_prefix: str = ""
     max_tokens: int | None = None  # begränsa modeller med väldigt lång kontext
+    kvantiserad: bool = False  # int8-kvantiserad ONNX-modell (se export_onnx.py)
 
 
 MODELLER: dict[str, Modell] = {
     "kblab": Modell("KBLab/sentence-bert-swedish-cased"),
+    "kblab-q8": Modell("KBLab/sentence-bert-swedish-cased", kvantiserad=True),
     "e5": Modell("intfloat/multilingual-e5-large", "query: ", "passage: "),
     "bge-m3": Modell("BAAI/bge-m3", max_tokens=1024),
 }
@@ -62,44 +63,96 @@ def tabell(key: str) -> str:
     return "vec_" + re.sub(r"\W", "_", key)
 
 
+def modellkatalog(key: str) -> Path:
+    """Katalogen med den exporterade ONNX-modellen (BRF_MCP_MODELLER, annars bredvid databasen)."""
+    from . import db
+
+    bas = os.environ.get("BRF_MCP_MODELLER")
+    return (Path(bas) if bas else db.db_path().parent / "modeller") / key
+
+
 # --- Modell ------------------------------------------------------------------------
 
-_modeller: dict[str, SentenceTransformer] = {}
+
+class Kodare:
+    """En ONNX-exporterad sentence-transformer: tokenisering, modell och pooling."""
+
+    def __init__(self, katalog: Path):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        self.meta = json.loads((katalog / "brf_modell.json").read_text())
+        self.max_seq_length: int = self.meta["max_seq_length"]
+        self.dim: int = self.meta["dim"]
+        # En tokenizer utan trunkering för att räkna token, en för att koda.
+        self.raknare = Tokenizer.from_file(str(katalog / "tokenizer.json"))
+        self.raknare.no_truncation()
+        self.raknare.no_padding()
+        self.tok = Tokenizer.from_file(str(katalog / "tokenizer.json"))
+        self.tok.enable_truncation(self.max_seq_length)
+        pad = self.meta["pad_token"]
+        self.tok.enable_padding(pad_id=self.tok.token_to_id(pad), pad_token=pad)
+        opt = ort.SessionOptions()
+        opt.log_severity_level = 3
+        # Prepacking lägger en extra, omformad kopia av vikterna i minnet (ca 200 MB för
+        # kblab). Utan den tar en fråga ca 15 ms i stället för 7 ms.
+        opt.add_session_config_entry("session.disable_prepacking", "1")
+        # Arenan behåller minnet från den största batchen; utan den släpps det igen.
+        opt.enable_cpu_mem_arena = False
+        self.sess = ort.InferenceSession(
+            str(katalog / "model.onnx"), opt, providers=["CPUExecutionProvider"]
+        )
+        self.inputs = {i.name for i in self.sess.get_inputs()}
+        utdata = [o.name for o in self.sess.get_outputs()]
+        self.utdata = "last_hidden_state" if "last_hidden_state" in utdata else utdata[0]
+
+    def antal_tokens(self, s: str) -> int:
+        return len(self.raknare.encode(s, add_special_tokens=False).ids)
+
+    def koda(self, texter: list[str], batch_size: int = 16) -> np.ndarray:
+        """Normaliserade vektorer, en rad per text."""
+        ut = []
+        for i in range(0, len(texter), batch_size):
+            enc = self.tok.encode_batch(texter[i : i + batch_size])
+            ids = np.array([e.ids for e in enc], dtype=np.int64)
+            mask = np.array([e.attention_mask for e in enc], dtype=np.int64)
+            feeds = {"input_ids": ids, "attention_mask": mask}
+            if "token_type_ids" in self.inputs:
+                feeds["token_type_ids"] = np.zeros_like(ids)
+            (h,) = self.sess.run([self.utdata], feeds)
+            if self.meta["pooling"] == "cls":
+                v = h[:, 0]
+            else:
+                m = mask[..., None].astype(h.dtype)
+                v = (h * m).sum(1) / np.clip(m.sum(1), 1e-9, None)
+            ut.append(v / np.clip(np.linalg.norm(v, axis=1, keepdims=True), 1e-12, None))
+        return np.vstack(ut).astype(np.float32)
+
+
+_modeller: dict[str, Kodare] = {}
 _lock = threading.Lock()
 
 
-def modell(key: str) -> SentenceTransformer:
-    """Laddar modellen första gången (från lokal cache om den finns)."""
+def modell(key: str) -> Kodare:
+    """Laddar modellen första gången. Saknas ONNX-exporten görs den, om torch finns."""
     with _lock:
         if key not in _modeller:
-            from sentence_transformers import SentenceTransformer
+            katalog = modellkatalog(key)
+            if not (katalog / "brf_modell.json").exists():
+                from .export_onnx import exportera
 
-            cfg = MODELLER[key]
-            print(f"Laddar embeddingmodellen {cfg.namn} …", file=sys.stderr, flush=True)
-            try:
-                m = SentenceTransformer(cfg.namn, local_files_only=True)
-            except Exception:  # inte nedladdad än
-                m = SentenceTransformer(cfg.namn)
-            if cfg.max_tokens:
-                m.max_seq_length = min(m.max_seq_length, cfg.max_tokens)
-            _modeller[key] = m
+                exportera(key, utskrift=lambda s: print(s, file=sys.stderr, flush=True))
+            print(f"Laddar embeddingmodellen {MODELLER[key].namn} ({key}) …",
+                  file=sys.stderr, flush=True)
+            _modeller[key] = Kodare(katalog)
         return _modeller[key]
-
-
-def serialize(vec) -> bytes:
-    return struct.pack(f"{len(vec)}f", *vec)
 
 
 def koda(key: str, texter: list[str], fraga: bool = False) -> list[bytes]:
     cfg = MODELLER[key]
     prefix = cfg.fraga_prefix if fraga else cfg.text_prefix
-    vecs = modell(key).encode(
-        [prefix + t for t in texter],
-        normalize_embeddings=True,
-        batch_size=16,
-        show_progress_bar=False,
-    )
-    return [serialize(v.tolist()) for v in vecs]
+    vecs = modell(key).koda([prefix + t for t in texter])
+    return [v.tobytes() for v in vecs]
 
 
 # --- Uppdelning --------------------------------------------------------------------
@@ -161,11 +214,7 @@ def kontext(row: sqlite3.Row) -> str:
 def bygg_index(conn: sqlite3.Connection, key: str, utskrift=print) -> int:
     """Bygger (om) vektortabellen för modellen `key` från tabellen paragrafer."""
     m = modell(key)
-    tok = m.tokenizer
-
-    def antal_tokens(s: str) -> int:
-        return len(tok(s, add_special_tokens=False, verbose=False)["input_ids"])
-
+    antal_tokens = m.antal_tokens
     prefix_tokens = antal_tokens(MODELLER[key].text_prefix) if MODELLER[key].text_prefix else 0
     max_tokens = m.max_seq_length - prefix_tokens - 2  # [CLS]/[SEP]
 
@@ -178,7 +227,7 @@ def bygg_index(conn: sqlite3.Connection, key: str, utskrift=print) -> int:
         for b in dela_text(" ".join(r["text"].split()), kontext(r), antal_tokens, max_tokens):
             bitar.append((r["id"], r["sfs"], b))
 
-    dim = (getattr(m, "get_embedding_dimension", None) or m.get_sentence_embedding_dimension)()
+    dim = m.dim
     t = tabell(key)
     conn.executescript(META_SCHEMA)
     conn.execute(f"DROP TABLE IF EXISTS {t}")

@@ -90,9 +90,16 @@ bara den ena sökningen.
 Varje paragraf får en vektor med lagens namn, kapitel och rubrik först. Paragrafer som är
 längre än modellens maxlängd delas vid meningsslut. Standardmodellen är
 [`KBLab/sentence-bert-swedish-cased`](https://huggingface.co/KBLab/sentence-bert-swedish-cased).
-Andra modeller väljs med `BRF_MCP_EMBED_MODEL` (`kblab`, `e5`, `bge-m3`, se
+Andra modeller väljs med `BRF_MCP_EMBED_MODEL` (`kblab`, `kblab-q8`, `e5`, `bge-m3`, se
 [`semantic.py`](src/brf_mcp/semantic.py)). Servern måste använda samma modell som
 indexet byggdes med.
+
+Modellerna körs med [ONNX Runtime](https://onnxruntime.ai/), inte torch. De exporteras
+en gång till ONNX med `brf-mcp-export` ([`export_onnx.py`](src/brf_mcp/export_onnx.py)),
+som är det enda som behöver torch och sentence-transformers (beroendegruppen `export`).
+Exporten hamnar i `data/modeller/<modell>/` (eller `BRF_MCP_MODELLER`) och ger samma
+vektorer som sentence-transformers. `kblab-q8` är samma modell kvantiserad till int8:
+119 MB i stället för 474 MB, med något sämre träffar (se nedan).
 
 ### Utvärdering
 
@@ -111,6 +118,7 @@ Resultat 2026-12-03 med 25 källor (andel frågor där en förväntad paragraf f
 |---|---|---|
 | fulltext | 9 % / 14 % / 0,12 | 75 % / 95 % / 0,83 |
 | hybrid, `kblab` | 40 % / 66 % / 0,53 | 70 % / 100 % / 0,81 |
+| hybrid, `kblab-q8` (int8) | 34 % / 69 % / 0,50 | 65 % / 100 % / 0,80 |
 | hybrid, `e5` (multilingual-e5-large) | 51 % / 69 % / 0,58 | 80 % / 100 % / 0,87 |
 | hybrid, `bge-m3` | 46 % / 80 % / 0,59 | 80 % / 95 % / 0,87 |
 
@@ -126,14 +134,16 @@ sammanslagningen provades (vikt 0,6–0,85) men gav sämre totalresultat.
 ## Kom igång
 
 ```bash
-uv sync
+uv sync                    # inklusive gruppen export (torch) för att exportera modellen
 uv run brf-mcp-ingest      # hämtar lagarna, bygger data/brf.db och embeddings
 uv run pytest
 uv run python scripts/smoke_test.py   # anropar alla verktyg via en riktig MCP-klient
 ```
 
-Första gången laddas embeddingmodellen ner från Hugging Face (ca 500 MB). Embeddings för
-en befintlig databas kan byggas om utan att hämta lagarna igen med `uv run brf-mcp-embed`.
+Första gången laddas embeddingmodellen ner från Hugging Face (ca 500 MB) och exporteras
+till ONNX. Embeddings för en befintlig databas kan byggas om utan att hämta lagarna igen
+med `uv run brf-mcp-embed`. Finns ONNX-modellen redan klarar sig servern och indexeringen
+utan torch (`uv sync --no-default-groups`).
 
 Kör `brf-mcp-ingest` igen när lagarna ändras. Databasen byggs i en temporär fil och
 ersätter den gamla först när alla källor har hämtats. Databasens sökväg kan ändras med
@@ -141,7 +151,8 @@ miljövariabeln `BRF_MCP_DB`.
 
 ### Docker
 
-En färdig image med lagtexterna, embeddings och embeddingmodellen inbyggda publiceras på
+En färdig image med lagtexterna, embeddings och embeddingmodellen (ONNX, utan torch)
+inbyggda publiceras på
 `ghcr.io/brfsvetsaren/brf-mcp` för `linux/amd64` och `linux/arm64`. Den byggs om varje
 måndag med nyhämtad data ([`docker.yml`](.github/workflows/docker.yml)), och när koden
 ändras på `main`. Taggar: `latest`, datumet för bygget (`2026-12-07`) och commit (`sha-…`).
@@ -153,7 +164,7 @@ claude mcp add brf-regler -- docker run -i --rm ghcr.io/brfsvetsaren/brf-mcp
 ```
 
 Servern behöver inget nätverk när den kör. Bygg lokalt med `docker build -t brf-mcp .`
-(`--build-arg EMBED_MODEL=bge-m3` för en annan modell).
+(`--build-arg EMBED_MODEL=kblab-q8` för en mindre image, eller `bge-m3` för en annan modell).
 
 ### Koppla till Claude Code
 
@@ -199,7 +210,8 @@ src/brf_mcp/
   parse_sfs.py  SFS-text → kapitel/paragrafer/lydelser
   parse_bfs.py  BFS-PDF (omtryck) → paragrafer
   db.py         SQLite + FTS5 + sqlite-vec, giltighetslogik
-  semantic.py   embeddings, vektorsökning och sammanslagning (RRF)
+  semantic.py   embeddings (ONNX Runtime), vektorsökning och sammanslagning (RRF)
+  export_onnx.py  exporterar embeddingmodellerna till ONNX
   ingest.py     hämtar källor och bygger databasen
   server.py     MCP-servern och dess verktyg
 tests/          enhetstester för tolkning, val av omtryck och hjälpfunktioner
