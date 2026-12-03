@@ -21,6 +21,25 @@ Boverkets föreskrifter hämtas från Boverkets rättsinformationsflöde
 | Lag (2006:985) om energideklaration för byggnader | `energideklarationslagen` | Skyldighet att energideklarera |
 | Förordning (2006:1592) om energideklaration för byggnader | `energideklarationsförordningen` | Detaljregler, register |
 | Boverkets föreskrifter och allmänna råd (BFS 2011:16) om funktionskontroll av ventilationssystem | `ovk`, `BFS 2011:16` | OVK-intervall (3 §), undantag, certifiering |
+| Bostadsrättsförordning (1991:630) | `bostadsrättsförordningen` | Ekonomisk plan, kostnadskalkyl, intygsgivare |
+| Jordabalk (1970:994), **endast 12 kap.** | `hyreslagen`, `jb` | Uthyrning av lokaler, garage och hyresrätter |
+| Lag (2003:778) om skydd mot olyckor | `lso` | Brandskydd, sotning och brandskyddskontroll |
+| Förordning (2003:789) om skydd mot olyckor | `fso` | Detaljregler om sotning och brandskydd |
+| Miljöbalk (1998:808), **endast 9 kap.** | `mb`, `miljöbalken` | Hälsoskydd: ohyra, olägenheter i bostäder |
+| Förordning (1998:899) om miljöfarlig verksamhet och hälsoskydd | `fmh` | Hälsoskydd, anmälningsplikt |
+| Årsredovisningslag (1995:1554) | `årl` | Årsredovisning, nyckeltal i förvaltningsberättelsen (6 kap. 3 a §) |
+| Bokföringslag (1999:1078) | `bfl` | Bokföring, arkivering av räkenskapsinformation |
+| Inkomstskattelag (1999:1229), **endast 2 kap.** | `il` | Privatbostadsföretag, "äkta" förening (2 kap. 17 §) |
+| Kamerabevakningslag (2018:1200) | `kamerabevakningslagen` | Kameror i trapphus och garage, skyltning |
+| Lag (2018:218) med kompletterande bestämmelser till EU:s dataskyddsförordning | `dataskyddslagen`, `gdpr` | Medlems- och lägenhetsregister |
+| Anläggningslag (1973:1149) | `anläggningslagen` | Gemensamhetsanläggningar |
+| Lag (1973:1150) om förvaltning av samfälligheter | `samfällighetslagen` | Samfällighetsföreningar |
+| Lag (2006:378) om lägenhetsregister | `lägenhetsregister` | Lägenhetsnummer, uppgiftsskyldighet |
+| Diskrimineringslag (2008:567) | `dl` | Prövning av medlemskap |
+| Arbetsmiljölag (1977:1160), **endast 3 kap.** | `aml` | Byggherreansvar och byggarbetsmiljösamordnare vid renovering |
+
+Ur stora balkar lagras bara de kapitel som rör föreningar (`kapitel` i
+[`sources.py`](src/brf_mcp/sources.py)). `lista_kallor` visar vilka kapitel som ingår.
 
 ### Boverkets föreskrifter (BFS)
 
@@ -85,20 +104,24 @@ uv run python scripts/eval_search.py                                  # standard
 uv run python scripts/eval_search.py --modeller kblab,e5,bge-m3 --detaljer
 ```
 
-Resultat 2026-12-03 (andel frågor där en förväntad paragraf finns bland de 1 och 5
-första träffarna; MRR@10 är medelvärdet av 1/plats):
+Resultat 2026-12-03 med 25 källor (andel frågor där en förväntad paragraf finns bland de
+1 och 5 första träffarna; MRR@10 är medelvärdet av 1/plats):
 
-| Metod | Vardagliga frågor (23)<br>@1 / @5 / MRR | Sökord (12)<br>@1 / @5 / MRR |
+| Metod | Vardagliga frågor (35)<br>@1 / @5 / MRR | Sökord (20)<br>@1 / @5 / MRR |
 |---|---|---|
-| fulltext | 4 % / 17 % / 0,11 | 83 % / 100 % / 0,89 |
-| hybrid, `kblab` | 43 % / 78 % / 0,58 | 75 % / 92 % / 0,83 |
-| hybrid, `e5` (multilingual-e5-large) | 57 % / 78 % / 0,64 | 92 % / 100 % / 0,94 |
-| hybrid, `bge-m3` | 52 % / 91 % / 0,67 | 92 % / 100 % / 0,94 |
+| fulltext | 9 % / 14 % / 0,12 | 75 % / 95 % / 0,83 |
+| hybrid, `kblab` | 40 % / 66 % / 0,53 | 70 % / 100 % / 0,81 |
+| hybrid, `e5` (multilingual-e5-large) | 51 % / 69 % / 0,58 | 80 % / 100 % / 0,87 |
+| hybrid, `bge-m3` | 46 % / 80 % / 0,59 | 80 % / 95 % / 0,87 |
 
 Hybridsökningen ger samma resultat som ren semantisk sökning på vardagliga frågor och
-är bättre på sökord. Med 35 frågor är skillnaden mellan modellerna liten (en fråga
-motsvarar 4 procentenheter). `bge-m3` (ca 2,3 GB) är bäst i mätningen, men `kblab`
-(ca 500 MB) är kvar som standard tills fler frågor bekräftar skillnaden.
+är bättre på sökord. Med 35 vardagliga frågor motsvarar en fråga ca 3 procentenheter.
+`bge-m3` (ca 2,3 GB) är bäst i mätningen, men `kblab` (ca 500 MB) är kvar som standard.
+
+Med fler källor blir allmänna frågor svårare: samfällighetslagen har egna regler om
+föreningsstämma och styrelse och konkurrerar med lagen om ekonomiska föreningar.
+Begränsa då sökningen med `lag`. Att i stället ge randlagarna lägre vikt i
+sammanslagningen provades (vikt 0,6–0,85) men gav sämre totalresultat.
 
 ## Kom igång
 
