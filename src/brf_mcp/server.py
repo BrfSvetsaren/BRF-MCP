@@ -35,19 +35,21 @@ Riktlinjer:
 
 mcp = MCPServer("brf-regler", instructions=INSTRUCTIONS)
 
-_conn: sqlite3.Connection | None = None
+# MCP kör synkrona verktyg i en pool av arbetstrådar, och en SQLite-anslutning får bara
+# användas i tråden som skapade den. Därför en anslutning per tråd.
+_lokal = threading.local()
 
 
 def conn() -> sqlite3.Connection:
-    global _conn
-    if _conn is None:
+    c = getattr(_lokal, "conn", None)
+    if c is None:
         path = db.db_path()
         if not path.exists():
             raise RuntimeError(
                 f"Databasen saknas ({path}). Kör `uv run brf-mcp-ingest` först."
             )
-        _conn = db.connect(path)
-    return _conn
+        c = _lokal.conn = db.connect(path)
+    return c
 
 
 def _kallor() -> dict[str, sqlite3.Row]:
