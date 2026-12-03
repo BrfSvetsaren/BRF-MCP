@@ -10,16 +10,18 @@ requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.29.0",
     "mcp[cli]>=2.3.0",
+    "numpy>=2.0",
+    "onnxruntime>=1.20.0",
     "pypdf>=7.2.0",
-    "sentence-transformers>=6.3.0",
     "sqlite-vec>=0.1.9",
-    "torch>=2.15.0",
+    "tokenizers>=0.23.0",
 ]
 
 [project.scripts]
 brf-mcp = "brf_mcp.server:main"
 brf-mcp-ingest = "brf_mcp.ingest:main"
 brf-mcp-embed = "brf_mcp.semantic:main"
+brf-mcp-export = "brf_mcp.export_onnx:main"
 
 [build-system]
 requires = ["uv_build>=0.11.15,<0.12.0"]
@@ -29,9 +31,19 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
 ]
+# Bara för att exportera embeddingmodellerna till ONNX (brf-mcp-export). Servern och
+# indexeringen klarar sig utan torch.
+export = [
+    "onnx>=1.20.0",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.15.0",
+]
 
-# På Linux (t.ex. Docker-imagen) räcker CPU-versionen av torch. Från PyPI drar den
-# annars in CUDA-biblioteken, flera GB som servern inte använder.
+[tool.uv]
+default-groups = ["dev", "export"]
+
+# På Linux (t.ex. Dockers byggsteg) räcker CPU-versionen av torch. Från PyPI drar den
+# annars in CUDA-biblioteken, flera GB som exporten inte använder.
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
